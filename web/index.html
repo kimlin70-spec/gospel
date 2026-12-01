@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f5f8b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>찬양 반주기</title>
+<style>
+:root{
+  --bg:#f6f4ef; --card:#ffffff; --ink:#1f2328; --sub:#5d6670; --line:#dcd7cc;
+  --accent:#1f5f8b; --accent-ink:#ffffff; --warn:#f6e3b8; --warn-ink:#6b4700; --err:#b3261e;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#16181b; --card:#1f2327; --ink:#e8e6e1; --sub:#a0a7ae; --line:#353b41;
+    --accent:#6fb1dc; --accent-ink:#10202b; --warn:#4a3d1c; --warn-ink:#f0cf85; --err:#ff8a80; }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;line-height:1.55;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.4rem;margin:4px 0 16px}
+h2{font-size:.95rem;margin:0 0 8px;color:var(--sub);font-weight:600}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+button,.big{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 16px;cursor:pointer;min-height:48px}
+button:focus-visible,.big:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:72px;font-size:1.2rem;font-weight:700;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);position:relative}
+.big input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.big.busy{opacity:.6;pointer-events:none}
+.tip{font-size:.88rem;color:var(--sub);margin:10px 0 0}
+#status{display:none;margin-top:12px;font-size:1rem}
+#status.err{color:var(--err)}
+.spin{display:inline-block;width:1em;height:1em;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;margin-right:8px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+#player{display:none}
+#title{font-size:1.2rem;font-weight:700;margin:0;overflow-wrap:anywhere}
+#meta{font-size:.9rem;color:var(--sub);margin:2px 0 0}
+#warn{display:none;background:var(--warn);color:var(--warn-ink);border-radius:10px;padding:8px 12px;font-size:.9rem;margin-top:10px}
+#bar{height:14px;background:var(--bg);border:1px solid var(--line);border-radius:8px;margin-top:14px;overflow:hidden;cursor:pointer}
+#fill{height:100%;width:0;background:var(--accent)}
+#pos{font-size:.88rem;color:var(--sub);margin-top:4px;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:10px;margin-top:12px}
+#playBtn{flex:2;font-size:1.15rem;font-weight:700;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);min-height:60px}
+#rewBtn{flex:1}
+.ctrl{margin-top:14px}
+.ctrl label{display:flex;justify-content:space-between;font-size:.92rem;color:var(--sub)}
+.ctrl output{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);height:36px;margin:0}
+.steps{display:flex;align-items:center;gap:10px;margin-top:4px}
+.steps button{min-width:52px;font-size:1.2rem;font-weight:700}
+.steps output{flex:1;text-align:center;font-size:1.1rem}
+#recent{list-style:none;margin:0;padding:0}
+#recent li{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+#recent li:first-child{border-top:0}
+#recent .open{flex:1;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#recent .del{min-width:48px;color:var(--sub)}
+#recentBox{display:none}
+footer{font-size:.8rem;color:var(--sub);text-align:center;margin-top:20px}
+footer button{min-height:40px;font-size:.85rem;padding:6px 12px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<main>
+  <h1>찬양 반주기</h1>
+
+  <section>
+    <label class="big" id="pick"><span id="pickText">악보 사진 넣기</span>
+      <input id="file" type="file" accept="image/*,.musicxml,.xml"></label>
+    <p class="tip">밝은 곳에서 정면으로, 악보 한 페이지가 화면에 가득 차게 찍어 주세요.</p>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="player">
+    <p id="title"></p>
+    <p id="meta"></p>
+    <div id="warn"></div>
+    <div id="bar" role="slider" aria-label="연주 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div id="fill"></div></div>
+    <div id="pos"></div>
+    <div class="row">
+      <button id="playBtn" type="button">▶ 연주</button>
+      <button id="rewBtn" type="button">처음으로</button>
+    </div>
+    <div class="ctrl">
+      <label for="tempo"><span>빠르기</span><output id="tempoOut">90</output></label>
+      <input id="tempo" type="range" min="40" max="160" step="1" value="90">
+    </div>
+    <div class="ctrl">
+      <label><span>키 (반음씩 올리고 내리기)</span></label>
+      <div class="steps"><button id="keyDown" type="button" aria-label="키 내리기">−</button><output id="keyOut">원래 키</output><button id="keyUp" type="button" aria-label="키 올리기">+</button></div>
+    </div>
+    <div class="ctrl">
+      <label><span>반복 횟수 (절 수)</span></label>
+      <div class="steps"><button id="repDown" type="button" aria-label="반복 줄이기">−</button><output id="repOut">1번</output><button id="repUp" type="button" aria-label="반복 늘리기">+</button></div>
+    </div>
+  </section>
+
+  <section id="recentBox">
+    <h2>최근 곡 (이 기기에만 저장)</h2>
+    <ul id="recent"></ul>
+  </section>
+
+  <footer>
+    <button id="sampleBtn" type="button">예시곡으로 소리 확인</button>
+    <div>사진은 변환에만 쓰이고 서버에 저장되지 않습니다. 본인이 가진 악보만 사용해 주세요.</div>
+  </footer>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const STEP = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+const RECENT_KEY = "gospel.recent.v1", RECENT_MAX = 8;
+let song = null, songXml = null;
+let ac = null, master = null, samples = null, samplesLoading = null;
+let playing = false, beatPos = 0, lastClock = 0, nextIdx = 0, rep = 1, reps = 1, transpose = 0;
+let timer = null, raf = null, wakeLock = null, busy = false;
+
+/* ================= MusicXML 읽기 ================= */
+function parseMusicXML(text){
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.querySelector("parsererror")) throw new Error("악보 데이터를 읽을 수 없습니다.");
+  const part = doc.querySelector("part");
+  if (!part) throw new Error("악보 내용이 비어 있습니다.");
+  const title = ((doc.querySelector("work-title, movement-title")||{}).textContent || "").trim();
+  let div = 1, nominal = 0, bpm = 0, curEnding = null;
+  const raw = [];
+  for (const m of part.querySelectorAll(":scope > measure")){
+    let pos = 0, lastStart = 0, maxEnd = 0, keyChange = false, repeatBack = false, repeatFwd = false, clearEnding = false;
+    const notes = [];
+    for (const el of m.children){
+      const tag = el.tagName;
+      if (tag === "attributes"){
+        const d = el.querySelector("divisions"); if (d) div = +d.textContent || 1;
+        const b = el.querySelector("time > beats"), bt = el.querySelector("time > beat-type");
+        if (b && bt) nominal = (+b.textContent) * 4 / (+bt.textContent);
+        if (el.querySelector("key") && raw.length) keyChange = true;
+      } else if (tag === "direction" || tag === "sound"){
+        const s = tag === "sound" ? el : el.querySelector("sound");
+        if (s && s.getAttribute("tempo") && !bpm) bpm = +s.getAttribute("tempo");
+      } else if (tag === "barline"){
+        for (const e of el.querySelectorAll("ending")){
+          if (e.getAttribute("type") === "start") curEnding = (e.getAttribute("number")||"1").split(/[ ,]+/).map(Number);
+          else clearEnding = true;
+        }
+        const r = el.querySelector("repeat");
+        if (r){ if (r.getAttribute("direction") === "backward") repeatBack = true; else repeatFwd = true; }
+      } else if (tag === "backup"){
+        pos -= (+el.querySelector("duration").textContent) / div; if (pos < 0) pos = 0;
+      } else if (tag === "forward"){
+        pos += (+el.querySelector("duration").textContent) / div;
+      } else if (tag === "note"){
+        const du = el.querySelector(":scope > duration");
+        if (!du || el.querySelector(":scope > grace")) continue;
+        const dur = (+du.textContent) / div;
+        const chord = !!el.querySelector(":scope > chord");
+        const start = chord ? lastStart : pos;
+        if (!chord){ lastStart = pos; pos += dur; }
+        const p = el.querySelector(":scope > pitch");
+        if (p){
+          const step = p.querySelector("step").textContent.trim();
+          const alter = +(p.querySelector("alter")||{textContent:0}).textContent || 0;
+          const oct = +p.querySelector("octave").textContent;
+          const ties = [...el.querySelectorAll(":scope > tie")].map(t => t.getAttribute("type"));
+          notes.push({t:start, d:dur, m:12*(oct+1)+STEP[step]+alter,
+            staff:+((el.querySelector(":scope > staff")||{textContent:1}).textContent),
+            ts:ties.includes("start"), te:ties.includes("stop")});
+        }
+        maxEnd = Math.max(maxEnd, start + dur);
+      }
+    }
+    raw.push({notes, maxEnd, keyChange, repeatBack, repeatFwd, endings: curEnding ? curEnding.slice() : null});
+    if (clearEnding) curEnding = null;
+  }
+  if (!nominal){ // 박자표를 못 읽었으면 가장 흔한 마디 길이로 추정
+    const cnt = {}; raw.forEach(r => { if (r.maxEnd) cnt[r.maxEnd] = (cnt[r.maxEnd]||0) + 1; });
+    nominal = +Object.keys(cnt).sort((a,b) => cnt[b]-cnt[a])[0] || 4;
+  }
+  let warns = 0;
+  raw.forEach((r, i) => {
+    const EPS = 1e-6;
+    const mayBeShort = i === 0 || r.repeatBack || r.keyChange || i === raw.length - 1;
+    if (r.maxEnd < EPS) { r.len = 0; r.warn = false; }
+    else if (r.maxEnd < nominal - EPS && mayBeShort && Number.isInteger(r.maxEnd)) { r.len = r.maxEnd; r.warn = false; }
+    else { r.len = nominal; r.warn = Math.abs(r.maxEnd - nominal) > EPS; }
+    if (r.warn) warns++;
+  });
+  // 도돌이표·1번/2번 괄호 풀기
+  const order = []; const taken = new Set(); let i = 0, startAt = 0, pass = 1, guard = 0;
+  while (i < raw.length && guard++ < 5000){
+    const r = raw[i];
+    if (r.repeatFwd && startAt !== i){ startAt = i; pass = 1; }
+    if (r.endings && !r.endings.includes(pass)){ i++; continue; }
+    order.push(i);
+    if (r.repeatBack && !taken.has(i)){ taken.add(i); pass++; i = startAt; continue; }
+    i++;
+  }
+  const s = build(title, bpm || 90, order.map(k => raw[k]));
+  s.warns = warns; s.written = raw.filter(r => r.len > 0).length;
+  return s;
+}
+
+function build(title, bpm, seq){
+  const measures = [], notes = []; let t = 0;
+  for (const r of seq){
+    if (r.len <= 0) continue;
+    measures.push({start:t, len:r.len});
+    for (const n of r.notes){
+      if (n.t >= r.len - 1e-6) continue;
+      notes.push({t:t+n.t, d:Math.min(n.d, r.len-n.t), m:n.m, staff:n.staff, ts:n.ts, te:n.te});
+    }
+    t += r.len;
+  }
+  notes.sort((a,b) => a.t - b.t || a.m - b.m);
+  for (let a = 0; a < notes.length; a++){        // 붙임줄: 같은 음을 하나로 잇기
+    const n = notes[a]; if (!n || !n.ts) continue;
+    for (let b = a + 1; b < notes.length; b++){
+      const o = notes[b];
+      if (!o) continue;
+      if (o.t > n.t + n.d + 1e-6) break;
+      if (o.te && o.m === n.m && Math.abs(o.t - (n.t + n.d)) < 1e-6){ n.d += o.d; n.ts = o.ts; notes[b] = null; if (!n.ts) break; }
+    }
+  }
+  return {title, bpm, measures, notes:notes.filter(Boolean), total:t, warns:0, written:measures.length};
+}
+
+/* 예시곡: 저작권이 끝난 곡조(New Britain)에 기본 화음을 붙인 것 */
+function sampleSong(){
+  const D4=62,E4=64,G4=67,A4=69,B4=71,D5=74;
+  const mel = [
+    [[D4,1]],
+    [[G4,2],[B4,.5],[G4,.5]], [[B4,2],[A4,1]], [[G4,2],[E4,1]], [[D4,2],[D4,1]],
+    [[G4,2],[B4,.5],[G4,.5]], [[B4,2],[A4,1]], [[D5,3]], [[D5,2],[B4,1]],
+    [[D5,1.5],[B4,.5],[D5,.5],[B4,.5]], [[G4,2],[D4,1]], [[E4,1.5],[G4,.5],[G4,.5],[E4,.5]], [[D4,2],[D4,1]],
+    [[G4,2],[B4,.5],[G4,.5]], [[B4,2],[A4,1]], [[G4,3]], [[G4,2]]
+  ];
+  const G=[43,[59,62]], C=[48,[60,64]], Em=[52,[55,59]], D=[50,[54,57]];
+  const har = [null,G,G,C,G,G,Em,D,D,G,G,C,G,Em,[50,[59,62],[54,57]],G,G];
+  const seq = mel.map((ms, i) => {
+    const notes = []; let p = 0;
+    for (const [m,d] of ms){ notes.push({t:p,d,m,staff:1}); p += d; }
+    const h = har[i];
+    if (h){
+      if (i === mel.length - 1){ notes.push({t:0,d:2,m:h[0],staff:2}); h[1].forEach(m => notes.push({t:0,d:2,m,staff:2})); }
+      else {
+        notes.push({t:0,d:1,m:h[0],staff:2});
+        h[1].forEach(m => notes.push({t:1,d:1,m,staff:2}));
+        (h[2]||h[1]).forEach(m => notes.push({t:2,d:1,m,staff:2}));
+      }
+    }
+    return {notes, len:p};
+  });
+  return build("예시곡 (Amazing Grace 곡조)", 84, seq);
+}
+
+/* ================= 소리 ================= */
+const SAMPLE_NOTES = {A1:33,C2:36,Ds2:39,Fs2:42,A2:45,C3:48,Ds3:51,Fs3:54,A3:57,C4:60,Ds4:63,Fs4:66,A4:69,C5:72,Ds5:75,Fs5:78,A5:81,C6:84};
+function ensureAudio(){
+  if (!ac){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ac = new AC();
+    const comp = ac.createDynamicsCompressor();
+    master = ac.createGain(); master.gain.value = 0.9;
+    master.connect(comp); comp.connect(ac.destination);
+  }
+  if (ac.state === "suspended") ac.resume().catch(() => {});
+  loadSamples();
+}
+function loadSamples(){
+  if (samplesLoading || !ac) return samplesLoading;
+  samplesLoading = Promise.all(Object.entries(SAMPLE_NOTES).map(async ([name, midi]) => {
+    try {
+      const res = await fetch("audio/" + name + ".mp3");
+      if (!res.ok) return null;
+      const buf = await ac.decodeAudioData(await res.arrayBuffer());
+      return {midi, buf};
+    } catch (e) { return null; }
+  })).then(list => { const ok = list.filter(Boolean); if (ok.length) samples = ok; });
+  return samplesLoading;
+}
+function playNote(midi, when, sec){
+  const vel = midi < 52 ? 0.55 : 0.7;
+  const hold = Math.max(sec, 0.15);
+  if (samples){
+    let best = samples[0];
+    for (const s of samples) if (Math.abs(s.midi - midi) < Math.abs(best.midi - midi)) best = s;
+    const src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = best.buf; src.playbackRate.value = Math.pow(2, (midi - best.midi) / 12);
+    g.gain.setValueAtTime(vel, when);
+    g.gain.setValueAtTime(vel, when + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + hold + 0.35);
+    src.connect(g); g.connect(master);
+    src.start(when); src.stop(when + hold + 0.4);
+    return;
+  }
+  // 피아노 음색을 아직 못 받았을 때의 임시 합성음
+  const f = 440 * Math.pow(2, (midi - 69) / 12), g = ac.createGain(), peak = vel * 0.35;
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(peak, when + 0.008);
+  g.gain.exponentialRampToValueAtTime(peak * 0.3, when + hold);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + hold + 0.2);
+  [["triangle",1,1],["sine",2,0.25]].forEach(([type,mult,lvl]) => {
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.type = type; o.frequency.value = f * mult; og.gain.value = lvl;
+    o.connect(og); og.connect(g); o.start(when); o.stop(when + hold + 0.25);
+  });
+  g.connect(master);
+}
+
+/* ================= 연주 ================= */
+function secPerBeat(){ return 60 / (+$("tempo").value); }
+function tick(){
+  if (!playing) return;
+  const now = ac.currentTime, spb = secPerBeat();
+  beatPos += (now - lastClock) / spb; lastClock = now;
+  if (beatPos >= song.total){
+    if (rep < reps){ rep++; beatPos -= song.total; nextIdx = 0; }
+    else if (beatPos >= song.total + 1.5){ stop(); beatPos = 0; rep = 1; render(); return; }
+  }
+  const horizon = beatPos + 0.25 / spb;
+  while (nextIdx < song.notes.length && song.notes[nextIdx].t < horizon){
+    const n = song.notes[nextIdx++];
+    playNote(n.m + transpose, now + Math.max(0, (n.t - beatPos) * spb), n.d * spb);
+  }
+}
+async function play(){
+  if (!song) return;
+  ensureAudio();
+  if (!ac){ setStatus("이 브라우저에서는 소리를 낼 수 없습니다.", "err"); return; }
+  if (!samples && samplesLoading){
+    $("playBtn").disabled = true; $("playBtn").textContent = "피아노 준비 중…";
+    await Promise.race([samplesLoading, new Promise(r => setTimeout(r, 8000))]);
+    $("playBtn").disabled = false;
+  }
+  if (ac.state === "suspended"){ try { await ac.resume(); } catch (e) {} }
+  if (ac.state !== "running"){ $("playBtn").textContent = "▶ 연주"; return; }   // 화면을 한 번 눌러야 소리가 나는 경우
+  if (beatPos >= song.total){ beatPos = 0; rep = 1; }
+  nextIdx = song.notes.findIndex(n => n.t >= beatPos - 1e-6); if (nextIdx < 0) nextIdx = song.notes.length;
+  playing = true; lastClock = ac.currentTime;
+  timer = setInterval(tick, 25); tick();
+  $("playBtn").textContent = "■ 멈춤";
+  const loop = () => { if (!playing) return; render(); raf = requestAnimationFrame(loop); }; loop();
+  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+function stop(){
+  playing = false; clearInterval(timer); cancelAnimationFrame(raf);
+  $("playBtn").textContent = "▶ 연주";
+  try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null;
+}
+function render(){
+  if (!song) return;
+  const p = Math.min(beatPos, song.total), pct = song.total ? p / song.total * 100 : 0;
+  $("fill").style.width = pct + "%"; $("bar").setAttribute("aria-valuenow", Math.round(pct));
+  let mi = song.measures.findIndex(m => p < m.start + m.len); if (mi < 0) mi = song.measures.length - 1;
+  $("pos").textContent = "마디 " + (mi + 1) + " / " + song.measures.length + (reps > 1 ? "  ·  " + rep + "번째 / " + reps + "번" : "");
+}
+function loadSong(s, xml){
+  stop(); song = s; songXml = xml || null; beatPos = 0; rep = 1;
+  $("player").style.display = "block";
+  $("title").textContent = s.title || "제목 없는 곡";
+  $("meta").textContent = "악보 마디 " + s.written + "개" + (s.measures.length !== s.written ? " · 도돌이표 포함 " + s.measures.length + "마디" : "");
+  const w = $("warn");
+  if (s.warns){ w.style.display = "block"; w.textContent = "박자가 맞지 않는 마디가 " + s.warns + "개 있습니다. 그 부분은 어색하게 들릴 수 있습니다. 사진을 더 선명하게 다시 찍으면 나아질 수 있습니다."; }
+  else w.style.display = "none";
+  $("tempo").value = Math.min(160, Math.max(40, Math.round(s.bpm))); $("tempoOut").textContent = $("tempo").value;
+  render();
+}
+
+/* ================= 사진 → 변환 ================= */
+function setStatus(msg, kind){
+  const el = $("status");
+  el.className = kind === "err" ? "err" : "";
+  el.style.display = msg ? "block" : "none";
+  el.textContent = "";
+  if (!msg) return;
+  if (kind === "busy"){ const sp = document.createElement("span"); sp.className = "spin"; el.appendChild(sp); }
+  el.appendChild(document.createTextNode(msg));
+}
+function setBusy(b){ busy = b; $("pick").classList.toggle("busy", b); $("pickText").textContent = b ? "악보를 읽는 중…" : "악보 사진 넣기"; }
+
+// 올리기 전에 폰에서 사진 크기를 줄여 데이터를 아낀다.
+async function shrinkImage(file){
+  try {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    URL.revokeObjectURL(url);
+    const long = Math.max(img.naturalWidth, img.naturalHeight), LIMIT = 2600;
+    if (long <= LIMIT && file.size < 3 * 1024 * 1024) return file;
+    const k = Math.min(1, LIMIT / long), cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.9));
+    return blob || file;
+  } catch (e) { return file; }
+}
+async function handleFile(file){
+  if (!file || busy) return;
+  if (/\.(musicxml|xml)$/i.test(file.name)){            // 이미 변환된 악보 파일을 직접 여는 경우
+    try { const xml = await file.text(); const s = parseMusicXML(xml); if (!s.title) s.title = file.name.replace(/\.[^.]+$/, ""); loadSong(s, xml); saveRecent(s.title, xml); setStatus(""); play(); }
+    catch (e) { setStatus(e.message, "err"); }
+    return;
+  }
+  setBusy(true);
+  const t0 = Date.now();
+  const clock = setInterval(() => setStatus("악보를 읽고 있습니다. 보통 30초에서 1분 걸립니다. (" + Math.round((Date.now() - t0) / 1000) + "초)", "busy"), 1000);
+  setStatus("사진을 보내는 중입니다.", "busy");
+  try {
+    const body = new FormData(); body.append("file", await shrinkImage(file), "page.jpg");
+    const res = await fetch("api/convert", {method:"POST", body});
+    if (!res.ok){
+      let msg = "변환에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+      try { const j = await res.json(); if (j && typeof j.detail === "string") msg = j.detail; } catch (e) {}
+      throw new Error(msg);
+    }
+    const xml = await res.text();
+    const s = parseMusicXML(xml);
+    if (!s.notes.length) throw new Error("사진에서 음표를 찾지 못했습니다. 더 밝고 선명하게 다시 찍어 주세요.");
+    if (!s.title) s.title = "새 곡 " + new Date().toLocaleDateString("ko-KR");
+    clearInterval(clock); setStatus("");
+    loadSong(s, xml); saveRecent(s.title, xml);
+    play();
+  } catch (e) {
+    clearInterval(clock);
+    setStatus(e instanceof TypeError ? "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요." : e.message, "err");
+  } finally { clearInterval(clock); setBusy(false); }
+}
+
+/* ================= 최근 곡 (이 기기에만 저장) ================= */
+function readRecent(){ try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch (e) { return []; } }
+function writeRecent(list){
+  while (list.length){ try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); return; } catch (e) { list.pop(); } }
+  try { localStorage.removeItem(RECENT_KEY); } catch (e) {}
+}
+function saveRecent(title, xml){
+  const list = readRecent().filter(r => r.xml !== xml);
+  list.unshift({title, xml, at: Date.now()});
+  writeRecent(list.slice(0, RECENT_MAX)); drawRecent();
+}
+function drawRecent(){
+  const list = readRecent(), ul = $("recent"); ul.textContent = "";
+  $("recentBox").style.display = list.length ? "block" : "none";
+  list.forEach((r, i) => {
+    const li = document.createElement("li");
+    const open = document.createElement("button"); open.type = "button"; open.className = "open"; open.textContent = r.title;
+    open.addEventListener("click", () => { ensureAudio(); try { const s = parseMusicXML(r.xml); if (!s.title) s.title = r.title; loadSong(s, r.xml); setStatus(""); play(); window.scrollTo({top:0, behavior:"smooth"}); } catch (e) { setStatus(e.message, "err"); } });
+    const del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "삭제"; del.setAttribute("aria-label", r.title + " 삭제");
+    del.addEventListener("click", () => { const l = readRecent(); l.splice(i, 1); writeRecent(l); drawRecent(); });
+    li.append(open, del); ul.appendChild(li);
+  });
+}
+
+/* ================= 연결 ================= */
+$("pick").addEventListener("click", ensureAudio);       // 누르는 순간 소리 준비(브라우저 정책상 사용자 동작 안에서 해야 함)
+$("file").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; handleFile(f); });
+$("playBtn").addEventListener("click", () => playing ? stop() : play());
+$("rewBtn").addEventListener("click", () => { const was = playing; stop(); beatPos = 0; rep = 1; render(); if (was) play(); });
+$("tempo").addEventListener("input", e => $("tempoOut").textContent = e.target.value);
+function setKey(v){ transpose = Math.max(-6, Math.min(6, v)); $("keyOut").textContent = transpose === 0 ? "원래 키" : (transpose > 0 ? "+" : "−") + Math.abs(transpose); }
+$("keyDown").addEventListener("click", () => setKey(transpose - 1));
+$("keyUp").addEventListener("click", () => setKey(transpose + 1));
+function setReps(v){ reps = Math.max(1, Math.min(9, v)); $("repOut").textContent = reps + "번"; if (rep > reps) rep = reps; render(); }
+$("repDown").addEventListener("click", () => setReps(reps - 1));
+$("repUp").addEventListener("click", () => setReps(reps + 1));
+function seek(frac){ if (!song) return; const was = playing; stop(); beatPos = Math.max(0, Math.min(1, frac)) * song.total; render(); if (was) play(); }
+$("bar").addEventListener("click", e => { const r = $("bar").getBoundingClientRect(); seek((e.clientX - r.left) / r.width); });
+$("bar").addEventListener("keydown", e => { if (!song) return; if (e.key === "ArrowRight") seek(beatPos / song.total + 0.05); if (e.key === "ArrowLeft") seek(beatPos / song.total - 0.05); });
+$("sampleBtn").addEventListener("click", () => { ensureAudio(); loadSong(sampleSong()); setStatus(""); play(); window.scrollTo({top:0, behavior:"smooth"}); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && playing) stop(); });
+drawRecent();
+</script>
+</body>
+</html>
